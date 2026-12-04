@@ -208,7 +208,7 @@ MUTANTS = [
     ("cli: open streams plaintext to standard output", "cmd/keyfall/main.go",
      [("\tif *outPath == \"-\" {\n\t\treturn usagef(\"-out must be a file", "\tif false {\n\t\treturn usagef(\"-out must be a file")]),
     ("cli: -max-future is not enforced", "cmd/keyfall/main.go",
-     [("if int64(epoch) > cur+*maxFuture {", "if false {")]),
+     [("if int64(epoch)-cur > *maxFuture {", "if false {")]),
     ("cli: -from identities are ignored", "cmd/keyfall/main.go",
      [("opts.TrustedSenders = append(opts.TrustedSenders, id)", "_ = id")]),
     ("cli: -require-signed is ignored", "cmd/keyfall/main.go",
