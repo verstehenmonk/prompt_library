@@ -1,28 +1,27 @@
 # Keyfall — Verification Report
 
-> **Draft.** The final verification run was still in progress when this version was committed. Fields marked `PENDING_…` are filled in from its logs by the next commit.
-
 What was checked, how, and what came out — including what was found and fixed along the way, and what was **not** checked. Every command below can be re-run from the `keyfall/` directory.
 
 - **Date of the final run:** 2026-12-04
 - **Toolchain:** Go 1.27.4, linux/amd64
 - **Machine:** 4 virtual cores (Intel Xeon, 2.3 GHz), 15 GB RAM
-- **Code under test:** 2,144 lines of library, 870 lines of CLI, 4,152 lines of tests, 544 lines of independent Python reference
+- **Code under test:** 2,144 lines of library, 900 lines of CLI, 4,217 lines of tests, 544 lines of independent Python reference
+- **Sources under test:** the Go sources as of commit `3b96ceb`; later commits change only the mutation script and this report
 
 ## 1. Summary
 
 | # | Check | Command | Result |
 |---|---|---|---|
 | 1 | Formatting, static analysis | `gofmt -l .`, `go vet ./...` | clean |
-| 2 | Test suite | `go test -count=1 ./...` | **pass**: 68 tests, 6 fuzz targets on their 25 seed inputs, 1 example; 0 failures, 0 skips |
+| 2 | Test suite | `go test -count=1 ./...` | **pass**: 69 tests, 6 fuzz targets on their 25 seed inputs, 1 example; 0 failures, 0 skips |
 | 3 | Race detector | `go test -race -count=1 ./...` | **pass**, no race reported |
 | 4 | Known-answer vectors | `TestVectors` (part of 2) | pass, both suites |
-| 5 | Second implementation | `spec/crosscheck.py` | PENDING_CROSS |
-| 6 | Fuzzing | 6 targets × 60 s | PENDING_FUZZ |
-| 7 | Mutation testing | `scripts/mutation_test.py` | PENDING_MUT |
+| 5 | Second implementation | `spec/crosscheck.py` | **pass**: 664 checks |
+| 6 | Fuzzing | 6 targets × 60 s | **no failure** in 18 million executions |
+| 7 | Mutation testing | `scripts/mutation_test.py` | **98 of 98** mutants killed |
 | 8 | FIPS 140-only mode | `scripts/fips_check.sh` | **pass** for suite 2: library tests and CLI life cycle (§6); suite 1 is refused in this mode, as expected |
 | 9 | Independent review | two automated reviewers | no cryptographic findings; 11 implementation findings, all fixed (§8) |
-| 10 | End-to-end demo | `scripts/demo.sh` | PENDING_DEMO |
+| 10 | End-to-end demo | `scripts/demo.sh` | pass |
 | 11 | Cross-compilation | `go build ./... && go vet ./...` with `GOOS`/`GOARCH` set for darwin, freebsd and windows on amd64, and linux and darwin on arm64 | builds and vets; **not run** on those platforms |
 
 ## 2. Test suite
@@ -73,7 +72,7 @@ What was checked, how, and what came out — including what was found and fixed 
 - `spec/crosscheck.py`:
   - **Part 1** recomputes the test vectors in Python and opens the stored envelopes.
   - **Part 2** runs the Go CLI and the Python reference against each other in both directions: keys, cards, signed and unsigned envelopes at several sizes, envelope IDs, rejection of forged and corrupted envelopes, shredded epochs.
-- **Result:** PENDING_CROSS_DETAIL
+- **Result:** part 1, 164 checks; part 2, 500 checks; all pass.
 - **Sensitivity** (one-off experiment, not scripted): nine deliberate deviations from the spec were introduced into the Python reference one at a time (a label, a byte order, an `info` field, the combiner constant, and so on). The cross-check failed for each of the nine.
 - **Limit:** both implementations have the same author (an AI coding agent). Agreement shows that the Go code implements the written spec; it does not show that the spec is right.
 
@@ -83,7 +82,12 @@ Native Go fuzzing, 60 s per target on 4 cores, seeded with valid objects of both
 
 | Target | Property | Executions | Result |
 |---|---|---|---|
-PENDING_FUZZ_TABLE
+| `FuzzParseIdentity` | an accepted identity re-encodes to its input | 1.8 million | no failure |
+| `FuzzParseCard` | an accepted card re-encodes to its input | 1.4 million | no failure |
+| `FuzzParseBundle` | an accepted bundle re-encodes to its input | 1.8 million | no failure |
+| `FuzzParseState` | an accepted state re-encodes to its input | 1.7 million | no failure |
+| `FuzzOpen` | no success with a plaintext that was not sealed | 5.4 million | no failure |
+| `FuzzReadEnvelopeInfo` | no crash; either a result or an error | 6.0 million | no failure |
 
 - Parser targets require that anything accepted re-encodes to exactly its input.
 - `FuzzOpen` requires that `Open` never reports success with a plaintext that was not sealed, and never returns a result together with an error.
@@ -93,7 +97,7 @@ PENDING_FUZZ_TABLE
 
 `scripts/fips_check.sh` sets `GODEBUG=fips140=only`, in which the Go runtime refuses every algorithm and parameter set that is not FIPS-approved, and then:
 
-- Runs the library tests restricted to suite 2 (`KEYFALL_TEST_SUITES=cnsa2 go test -run '^(Test|Fuzz)' .`) — **pass**: all PENDING_FIPS_TESTS library tests that apply to suite 2, and the 6 fuzz targets on their seed inputs.
+- Runs the library tests restricted to suite 2 (`KEYFALL_TEST_SUITES=cnsa2 go test -run '^(Test|Fuzz)' .`) — **pass**: all 54 library tests that apply to suite 2, and the 6 fuzz targets on their seed inputs.
   - Skipped, because they need the hybrid suite: `TestCrossSuite`, `TestSenderOfOtherSuite`, and the hybrid half of `TestVectors`.
   - The `-run` filter leaves out the package example, which uses the default hybrid suite.
 - Runs a CLI life cycle with `-suite cnsa2` — key generation, signed seal, open with a required sender, shred, refusal to open — **pass**.
@@ -111,9 +115,9 @@ What this does and does not show:
 
 ## 7. Mutation testing
 
-- `scripts/mutation_test.py` applies PENDING_MUT_N single changes ("mutants"), each of which disables or weakens one security check or derivation — for example "envelope signature is not verified", "frame type is not authenticated", "removed seeds are not erased", "crash recovery overwrites the live state" — and runs the whole test suite against each.
+- `scripts/mutation_test.py` applies 98 single changes ("mutants"), each of which disables or weakens one security check or derivation — for example "envelope signature is not verified", "frame type is not authenticated", "removed seeds are not erased", "crash recovery overwrites the live state" — and runs the whole test suite against each.
 - A mutant that still passes marks a check no test exercises.
-- **Final result:** PENDING_MUT_DETAIL
+- **Final result:** **98 of 98 mutants killed** — every weakened check makes at least one test fail.
 - **What it found on the way** (all fixed by adding tests; none was a defect in the product code):
   - A signature frame taking the place of the final frame was not tested.
   - A sender identity of another suite was tested only for "some error", not for the right one.
@@ -150,15 +154,15 @@ A separate reviewer — an AI agent given the specification and code but none of
 
 | Operation | Hybrid suite | CNSA 2.0 suite |
 |---|---|---|
-| Key generation, 4096 epochs | 124 ms (30 µs per epoch) | 142 ms (35 µs per epoch) |
-| Verify an epoch card (4096 epochs) | 0.24 ms | 0.30 ms |
-| Seal 1 KiB | 0.15 ms | 0.09 ms |
-| Seal 1 KiB, signed | 0.78 ms | 0.78 ms |
-| Open 1 KiB | 0.20 ms | 0.20 ms |
-| Open 1 KiB, signed | 0.61 ms | 0.76 ms |
-| Seal 16 MiB | 940 MB/s | 517 MB/s |
-| Open 16 MiB | 913 MB/s | 509 MB/s |
-| Retention step (parse state, shred, serialize) | 0.50 ms | 0.63 ms |
+| Key generation, 4096 epochs | 125 ms (31 µs per epoch) | 139 ms (34 µs per epoch) |
+| Verify an epoch card (4096 epochs) | 0.23 ms | 0.32 ms |
+| Seal 1 KiB | 0.14 ms | 0.09 ms |
+| Seal 1 KiB, signed | 0.69 ms | 0.74 ms |
+| Open 1 KiB | 0.21 ms | 0.20 ms |
+| Open 1 KiB, signed | 0.60 ms | 0.72 ms |
+| Seal 16 MiB | 1030 MB/s | 534 MB/s |
+| Open 16 MiB | 1007 MB/s | 522 MB/s |
+| Retention step (parse state, shred, serialize) | 0.47 ms | 0.63 ms |
 
 - Bulk throughput is one core; the difference between the suites is SHA-256 versus SHA-384 for the payload digest.
 - Opening is dominated by deriving the epoch key from the tree (at most `depth` HKDF calls plus one KEM key generation).
