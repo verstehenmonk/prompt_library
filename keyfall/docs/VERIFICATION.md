@@ -23,7 +23,7 @@ What was checked, how, and what came out — including what was found and fixed 
 | 8 | FIPS 140-only mode | `scripts/fips_check.sh` | **pass** for suite 2: library tests and CLI life cycle (§6); suite 1 is refused in this mode, as expected |
 | 9 | Independent review | two automated reviewers | no cryptographic findings; 11 implementation findings, all fixed (§8) |
 | 10 | End-to-end demo | `scripts/demo.sh` | PENDING_DEMO |
-| 11 | Cross-compilation | `GOOS=darwin|freebsd|windows go build ./... && go vet ./...`, `GOARCH=arm64 go build ./...` | builds; **not run** on those platforms |
+| 11 | Cross-compilation | `go build ./... && go vet ./...` with `GOOS`/`GOARCH` set for darwin, freebsd and windows on amd64, and linux and darwin on arm64 | builds and vets; **not run** on those platforms |
 
 ## 2. Test suite
 
@@ -119,6 +119,7 @@ What this does and does not show:
   - A sender identity of another suite was tested only for "some error", not for the right one.
   - Over-long Merkle proofs were not tested directly.
   - Truncation disguised by relabelling a data frame as final was not tested (found while writing the mutants).
+- **A slip in the suite itself:** one mutant kept the text of a comparison that a later fix had rewritten, so it matched nothing and was reported as invalid in the first full run on the final tree. Its pattern was corrected and the whole suite was run again; the result above is from that run.
 
 ## 8. Independent review
 
