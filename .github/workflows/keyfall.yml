@@ -1,0 +1,40 @@
+name: keyfall
+
+on:
+  push:
+    paths:
+      - "keyfall/**"
+      - ".github/workflows/keyfall.yml"
+  pull_request:
+    paths:
+      - "keyfall/**"
+      - ".github/workflows/keyfall.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: keyfall
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: keyfall/go.mod
+          cache: false
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test -count=1 ./...
+      - name: Test with the race detector
+        run: go test -race -count=1 ./...
+      - name: CNSA 2.0 suite in FIPS 140-only mode
+        run: scripts/fips_check.sh
+      - name: Demo
+        run: scripts/demo.sh
