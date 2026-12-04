@@ -237,6 +237,13 @@ MUTANTS = [
        "\t\t\tid.Start().Add(time.Duration(r.End)*id.EpochDuration()).Format(time.RFC3339))")]),
     ("cli: keygen overwrites existing files", "cmd/keyfall/main.go",
      [("\t\tif _, err := os.Lstat(p); err == nil {", "\t\tif false {")]),
+    ("cli: keygen does not sync the public files before creating the state", "cmd/keyfall/main.go",
+     [("\tif err == nil {\n\t\terr = fsync(f)\n\t}\n", "")]),
+    ("cli: keygen does not sync the directory of the public files", "cmd/keyfall/main.go",
+     [("\tif err == nil {\n\t\terr = syncDir(filepath.Dir(path))\n\t}\n", "")]),
+    ("cli: keygen ignores a failed directory sync", "cmd/keyfall/main.go",
+     [("if err := fsync(d); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {",
+       "if err := fsync(d); err != nil && false {")]),
 ]
 
 

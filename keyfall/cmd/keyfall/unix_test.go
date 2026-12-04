@@ -134,3 +134,63 @@ func TestDeferSignals(t *testing.T) {
 		t.Fatal("a signal that arrived during the deferral was lost")
 	}
 }
+
+// TestKeygenSyncsPublicFilesFirst checks that the bundle and the identity,
+// and the directory entries that name them, are synced before the private
+// state is created. After a crash there must never be a state whose bundle
+// did not reach the disk: the bundle is the only copy of the public keys.
+func TestKeygenSyncsPublicFilesFirst(t *testing.T) {
+	c := newCLI(t)
+	real := fsync
+	defer func() { fsync = real }()
+	keygen := func(name string) result {
+		return c.run("", "keygen", "-depth", "2", "-epoch", "1h", "-start", t0,
+			"-state", "@"+name+".state", "-bundle", "@"+name+".bundle", "-identity", "@"+name+".id")
+	}
+
+	synced := map[string]int{}
+	fsync = func(f *os.File) error {
+		if c.exists("k.state") {
+			t.Errorf("%s was synced after the state had been created", f.Name())
+		}
+		synced[f.Name()]++
+		return real(f)
+	}
+	if r := keygen("k"); r.code != 0 {
+		t.Fatalf("keygen: %+v", r)
+	}
+	if synced[c.path("k.bundle")] != 1 || synced[c.path("k.id")] != 1 || synced[c.dir] != 2 || len(synced) != 3 {
+		t.Fatalf("synced before the state was created: %v", synced)
+	}
+
+	// A failed sync is a failed keygen and leaves nothing behind, whether
+	// it is a file or its directory that cannot be synced.
+	for i, target := range []string{c.path("f0.bundle"), c.path("f1.id"), c.dir} {
+		name := "f" + string(rune('0'+i))
+		fsync = func(f *os.File) error {
+			if f.Name() == target {
+				return syscall.EIO
+			}
+			return real(f)
+		}
+		if r := keygen(name); r.code != 1 || !strings.Contains(r.stderr, "input/output error") {
+			t.Fatalf("sync of %s fails: %+v", target, r)
+		}
+		for _, ext := range []string{".state", ".bundle", ".id"} {
+			if c.exists(name + ext) {
+				t.Fatalf("sync of %s fails: %s%s was left behind", target, name, ext)
+			}
+		}
+	}
+
+	// A file system that cannot sync a directory is tolerated.
+	fsync = func(f *os.File) error {
+		if f.Name() == c.dir {
+			return syscall.ENOTSUP
+		}
+		return real(f)
+	}
+	if r := keygen("n"); r.code != 0 || !c.exists("n.state") || !c.exists("n.bundle") {
+		t.Fatalf("directory sync not supported: %+v", r)
+	}
+}

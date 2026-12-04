@@ -223,9 +223,10 @@ func cmdKeygen(e *env, args []string) error {
 	if err != nil {
 		return usageError{err.Error()}
 	}
-	// The public files are written first and the state last. If anything
-	// fails, whatever was created is removed: a state without its bundle is
-	// useless, and a bundle cannot be rebuilt from a state.
+	// The public files are written and synced first, the state last: after a
+	// crash there must be no state whose bundle did not reach the disk, since
+	// the bundle is the only copy of the public keys. If anything fails,
+	// whatever was created is removed.
 	var created []string
 	fail := func(err error) error {
 		for _, p := range created {
@@ -787,22 +788,45 @@ func openInput(e *env, path string) (io.Reader, func(), error) {
 	return f, func() { f.Close() }, nil
 }
 
-// writeNewFile creates a file that must not exist yet.
+// fsync makes a file or a directory durable. It is a variable so that tests
+// can observe what is synced, and when.
+var fsync = func(f *os.File) error { return f.Sync() }
+
+// writeNewFile creates a file that must not exist yet and makes it durable:
+// its contents and its directory entry are synced before it returns.
 func writeNewFile(path string, data []byte, mode os.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if err != nil {
 		return err
 	}
-	if _, err := f.Write(data); err != nil {
-		f.Close()
+	_, err = f.Write(data)
+	if err == nil {
+		err = fsync(f)
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = syncDir(filepath.Dir(path))
+	}
+	if err != nil {
 		os.Remove(path)
+	}
+	return err
+}
+
+// syncDir makes the entries of a directory durable. Some file systems cannot
+// sync a directory and say so; that is not an error.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
 		return err
 	}
-	if err := f.Close(); err != nil {
-		os.Remove(path)
+	if err := fsync(d); err != nil && !errors.Is(err, syscall.EINVAL) && !errors.Is(err, syscall.ENOTSUP) {
+		d.Close()
 		return err
 	}
-	return nil
+	return d.Close()
 }
 
 // writeFileAtomic writes a file through a temporary file in the same

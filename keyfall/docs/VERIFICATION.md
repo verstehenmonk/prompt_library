@@ -21,7 +21,7 @@ What was checked, how, and what came out — including what was found and fixed 
 | 6 | Fuzzing | 6 targets × 60 s | PENDING_FUZZ |
 | 7 | Mutation testing | `scripts/mutation_test.py` | PENDING_MUT |
 | 8 | FIPS 140-only mode | `scripts/fips_check.sh` | **pass** for suite 2: library tests and CLI life cycle (§6); suite 1 is refused in this mode, as expected |
-| 9 | Independent review | separate reviewer, read-only | no cryptographic findings; 10 implementation findings, all fixed (§8) |
+| 9 | Independent review | two automated reviewers | no cryptographic findings; 11 implementation findings, all fixed (§8) |
 | 10 | End-to-end demo | `scripts/demo.sh` | PENDING_DEMO |
 | 11 | Cross-compilation | `GOOS=darwin|freebsd|windows go build ./... && go vet ./...`, `GOARCH=arm64 go build ./...` | builds; **not run** on those platforms |
 
@@ -59,7 +59,7 @@ What was checked, how, and what came out — including what was found and fixed 
 - **CLI** (`cmd/keyfall/*_test.go`)
   - Full life cycle for both suites; pinning, stale cards, unsigned and untrusted senders, `-max-future`, refusal to overwrite, dry runs, locked state, expiry, usage errors.
   - Output appears only after full verification; an interrupted `open` (SIGINT and SIGTERM, run as a separate process) leaves no plaintext behind.
-  - A failed update reports no shred; a failed `keygen` leaves no files; file modes under three umasks; schedules longer than 292 years print correct dates.
+  - A failed update reports no shred; a failed `keygen` leaves no files; `keygen` syncs the public files and their directory entry before it creates the private state; file modes under three umasks; schedules longer than 292 years print correct dates.
 
 ## 3. Known-answer vectors
 
@@ -141,6 +141,7 @@ A separate reviewer — an AI agent given the specification and code but none of
 | 10 | minor | `-max-future` overflow; output modes ignored the umask; failed `keygen` left files; a spec sentence about drafts | Fixed |
 
 - Findings 1 and 2 were also found independently by the author while the review was running.
+- **A second automated reviewer** — a code-review bot from another vendor, run on the pull request — reported one further finding (low): `keygen` wrote the public bundle without syncing it before it created the private state, so a crash just after key generation could leave a durable state whose bundle never reached the disk. Fixed: the public files and their directory entry are synced first; regression test and three mutants.
 
 ## 9. Performance
 

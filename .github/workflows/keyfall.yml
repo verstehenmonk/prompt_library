@@ -2,6 +2,7 @@ name: keyfall
 
 on:
   push:
+    branches: [main]
     paths:
       - "keyfall/**"
       - ".github/workflows/keyfall.yml"
